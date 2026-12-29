@@ -627,6 +627,13 @@ extension Treatments {
                 )
 
             case .passcodeNotSet:
+                let context = LAContext()
+                _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+                if context.biometryType == .touchID {
+                    return String(
+                        localized: "Authentication requires a device passcode. Please set one in iOS Settings > Touch ID & Passcode."
+                    )
+                }
                 return String(
                     localized: "Authentication requires a device passcode. Please set one in iOS Settings > Face ID & Passcode."
                 )

@@ -16,8 +16,7 @@ extension Main {
         var body: some View {
             router.view(for: .home)
                 .sheet(item: $state.modal) { modal in
-                    NavigationView { modal.view }
-                        .navigationViewStyle(StackNavigationViewStyle())
+                    modalSheetContainer(modal.view)
                 }
                 .sheet(item: $state.secondaryModal) { wrapper in
                     wrapper.view
@@ -25,6 +24,15 @@ extension Main {
                 .trioAlerts(modalScheduler)
                 .onAppear(perform: configureView)
                 .scrollContentBackground(.hidden).background(appState.trioBackgroundColor(for: colorScheme))
+        }
+
+        @ViewBuilder private func modalSheetContainer(_ view: AnyView) -> some View {
+            if #available(iOS 18.0, *) {
+                NavigationStack { view }
+                    .presentationSizing(.page)
+            } else {
+                NavigationStack { view }
+            }
         }
     }
 }

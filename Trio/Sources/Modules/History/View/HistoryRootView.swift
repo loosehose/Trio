@@ -67,6 +67,9 @@ extension History {
                         }
                         .pickerStyle(SegmentedPickerStyle())
                         .padding(.horizontal)
+                        .onChange(of: state.mode) { _, _ in
+                            TrioHaptics.selection()
+                        }
 
                         Form {
                             switch state.mode {

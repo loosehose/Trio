@@ -484,6 +484,7 @@ extension Home.RootView {
 
                 if state.bolusStatus == .inProgress {
                     Button {
+                        TrioHaptics.bolusCancel()
                         state.showProgressView()
                         state.cancelBolus()
                     } label: {
@@ -847,22 +848,37 @@ extension Home.RootView {
         settingsPath.append(SearchResultTarget(screen: .tidepoolConfig, scrollLabel: "Tidepool Integration".localized))
     }
 
-    /// Bottom-anchored fixed zone: adjustment/bolus panel above the stats banner.
+    /// Bottom-anchored fixed zone: adjustment/bolus panel and stats banner.
+    /// Stacked on compact screens (including closed iPhone Duo cover screen);
+    /// placed side-by-side on regular-width screens (unfolded Duo) to give the chart +70 pt.
     @ViewBuilder func bottomControls() -> some View {
-        VStack(spacing: HomeLayout.bottomZonePadding) {
-            Group {
-                if let progress = state.bolusProgress {
-                    bolusView(progress)
-                } else {
-                    adjustmentView()
-                }
+        let adjustmentOrBolus = Group {
+            if let progress = state.bolusProgress {
+                bolusView(progress)
+            } else {
+                adjustmentView()
             }
-            .frame(height: HomeLayout.bottomPanelHeight)
-            .animation(.easeInOut(duration: 0.2), value: state.bolusProgress != nil)
-
-            multiUsePanel()
-                .frame(height: HomeLayout.statsBannerHeight)
         }
-        .padding(.vertical, HomeLayout.bottomZonePadding)
+        .frame(height: HomeLayout.bottomPanelHeight)
+        .animation(.easeInOut(duration: 0.2), value: state.bolusProgress != nil)
+
+        let secondaryPanel = multiUsePanel()
+            .frame(height: HomeLayout.statsBannerHeight)
+
+        if isExpandedWidth {
+            HStack(spacing: -HomeLayout.bottomZonePadding) {
+                adjustmentOrBolus
+                    .frame(maxWidth: .infinity)
+                secondaryPanel
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, HomeLayout.bottomZonePadding)
+        } else {
+            VStack(spacing: HomeLayout.bottomZonePadding) {
+                adjustmentOrBolus
+                secondaryPanel
+            }
+            .padding(.vertical, HomeLayout.bottomZonePadding)
+        }
     }
 }

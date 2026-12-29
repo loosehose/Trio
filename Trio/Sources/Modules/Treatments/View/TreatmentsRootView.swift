@@ -38,7 +38,10 @@ extension Treatments {
         }
 
         @Environment(\.colorScheme) var colorScheme
+        @Environment(\.horizontalSizeClass) var horizontalSizeClass
         @Environment(AppState.self) var appState
+
+        private var isExpandedWidth: Bool { horizontalSizeClass == .regular }
 
         private var formatter: NumberFormatter {
             let formatter = NumberFormatter()
@@ -193,6 +196,7 @@ extension Treatments {
             let isSelected = Int(state.mealTimeReminderMinutes) == minutes
 
             return Button {
+                TrioHaptics.selection()
                 state.mealTimeReminderMinutes = Decimal(minutes)
             } label: {
                 Text(label)
@@ -322,6 +326,7 @@ extension Treatments {
                         .toggleStyle(RadioButtonToggleStyle())
                         .font(.footnote)
                         .onChange(of: state.useFattyMealCorrectionFactor) {
+                            TrioHaptics.selection()
                             Task {
                                 state.insulinCalculated = await state.calculateInsulin()
                                 if state.useFattyMealCorrectionFactor {
@@ -337,6 +342,7 @@ extension Treatments {
                         .toggleStyle(RadioButtonToggleStyle())
                         .font(.footnote)
                         .onChange(of: state.useSuperBolus) {
+                            TrioHaptics.selection()
                             Task {
                                 state.insulinCalculated = await state.calculateInsulin()
                                 if state.useSuperBolus {
@@ -362,6 +368,7 @@ extension Treatments {
                 }
                 Spacer()
                 Button {
+                    TrioHaptics.selection()
                     state.amount = state.insulinCalculated
                 } label: {
                     HStack {
@@ -419,121 +426,161 @@ extension Treatments {
             }
         }
 
+        @ViewBuilder private var treatmentsInputSections: some View {
+            Section {
+                carbsTextField()
+                    .id(FocusedField.carbs)
+
+                if state.useFPUconversion {
+                    proteinAndFat()
+                        .id(FocusedField.fat)
+
+                    if showFatProteinOrderBanner {
+                        HStack {
+                            Image(systemName: "arrow.left.arrow.right")
+                            Text("The order of Fat and Protein inputs has changed.").font(.callout)
+                            Spacer()
+                            Button {
+                                PropertyPersistentFlags.shared.hasSeenFatProteinOrderChange = true
+                                withAnimation { showFatProteinOrderBanner = false }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("Dismiss"))
+                        }
+                        .listRowBackground(Color.orange.opacity(0.75))
+                        .transition(.opacity)
+                    }
+                }
+
+                // Time
+                HStack {
+                    // Semi-hacky workaround to make sure the List renders the horizontal divider properly between the `Time` and `Note` rows within the Section
+                    HStack {
+                        Text("")
+                        Image(systemName: "clock").padding(.leading, -7)
+                    }
+
+                    Spacer()
+                    if !pushed {
+                        Button {
+                            TrioHaptics.selection()
+                            pushed = true
+                        } label: { Text("Now") }.buttonStyle(.borderless).foregroundColor(.secondary)
+                            .padding(.trailing, 5)
+                    } else {
+                        Button {
+                            TrioHaptics.selection()
+                            state.date = state.date.addingTimeInterval(-15.minutes.timeInterval)
+                        }
+                        label: { Image(systemName: "minus.circle") }.tint(.blue).buttonStyle(.borderless)
+                            .accessibilityLabel(Text("15 minutes earlier"))
+
+                        DatePicker(
+                            "Time",
+                            selection: $state.date,
+                            displayedComponents: [.hourAndMinute]
+                        ).controlSize(.mini)
+                            .labelsHidden()
+                            .onChange(of: state.date) { _, _ in
+                                // Trigger simulation when date changes to update forecasts for backdated carbs
+                                Task {
+                                    // `updateForecasts()` does update the `simulatedDetermination` of type `Determination?` var on the main thread, so I can use this to pass its cob value into the bolus calc manager
+                                    await state.updateForecasts()
+                                    state.insulinCalculated = await state.calculateInsulin()
+                                }
+                            }
+                        Button {
+                            TrioHaptics.selection()
+                            state.date = state.date.addingTimeInterval(15.minutes.timeInterval)
+                        }
+                        label: { Image(systemName: "plus.circle") }.tint(.blue).buttonStyle(.borderless)
+                            .accessibilityLabel(Text("15 minutes later"))
+                    }
+                }
+
+                // Notes
+                HStack {
+                    Image(systemName: "square.and.pencil")
+                    TextFieldWithToolBarString(
+                        text: $state.note,
+                        placeholder: String(localized: "Note..."),
+                        maxLength: 25
+                    )
+                }
+            }.listRowBackground(Color.chart)
+
+            Section {
+                bolusSection
+            }.listRowBackground(Color.chart)
+
+            treatmentButton
+        }
+
+        @ViewBuilder private func treatmentsFormList(includeForecastChart: Bool) -> some View {
+            ScrollViewReader { proxy in
+                List {
+                    if includeForecastChart {
+                        Section {
+                            ForecastChart(state: state)
+                                .padding(.vertical)
+                        }.listRowBackground(Color.chart)
+                    }
+
+                    treatmentsInputSections
+                }
+                .listSectionSpacing(sectionSpacing)
+                // iOS's default on iPhone; iPhone Duo defaults to 0, which put the first row under the sheet's bar
+                .contentMargins(.top, 35, for: .scrollContent)
+                .onChange(of: focusedField) { _, newValue in
+                    scrollFocusedFieldIntoView(newValue, proxy: proxy)
+                }
+                .onReceive(
+                    Foundation.NotificationCenter.default
+                        .publisher(for: UIResponder.keyboardWillShowNotification)
+                ) { notification in
+                    handleKeyboardWillShow(notification, proxy: proxy)
+                }
+                .onReceive(
+                    Foundation.NotificationCenter.default
+                        .publisher(for: UIResponder.keyboardWillHideNotification)
+                ) { _ in
+                    isKeyboardVisible = false
+                    // Belt-and-suspenders alongside the staleness check in handleKeyboardWillShow:
+                    // if the keyboard went away before a queued target was ever consumed, drop it.
+                    pendingScrollTarget = nil
+                }
+            }
+        }
+
         var body: some View {
             ZStack(alignment: .center) {
-                VStack {
-                    ScrollViewReader { proxy in
-                        List {
-                            Section {
-                                ForecastChart(state: state)
-                                    .padding(.vertical)
-                            }.listRowBackground(Color.chart)
-
-                            Section {
-                                carbsTextField()
-                                    .id(FocusedField.carbs)
-
-                                if state.useFPUconversion {
-                                    proteinAndFat()
-                                        .id(FocusedField.fat)
-
-                                    if showFatProteinOrderBanner {
-                                        HStack {
-                                            Image(systemName: "arrow.left.arrow.right")
-                                            Text("The order of Fat and Protein inputs has changed.").font(.callout)
-                                            Spacer()
-                                            Button {
-                                                PropertyPersistentFlags.shared.hasSeenFatProteinOrderChange = true
-                                                withAnimation { showFatProteinOrderBanner = false }
-                                            } label: {
-                                                Image(systemName: "xmark.circle.fill")
-                                            }
-                                            .buttonStyle(.plain)
-                                            .accessibilityLabel(Text("Dismiss"))
-                                        }
-                                        .listRowBackground(Color.orange.opacity(0.75))
-                                        .transition(.opacity)
-                                    }
+                Group {
+                    if isExpandedWidth {
+                        GeometryReader { geo in
+                            HStack(alignment: .top, spacing: 0) {
+                                VStack {
+                                    ForecastChart(state: state)
+                                        .padding()
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                .fill(Color.chart)
+                                        )
+                                        .padding(.top, 35)
+                                        .padding(.leading, 16)
+                                        .padding(.trailing, 8)
+                                        .padding(.bottom, 16)
                                 }
+                                .frame(width: geo.size.width * 0.46)
 
-                                // Time
-                                HStack {
-                                    // Semi-hacky workaround to make sure the List renders the horizontal divider properly between the `Time` and `Note` rows within the Section
-                                    HStack {
-                                        Text("")
-                                        Image(systemName: "clock").padding(.leading, -7)
-                                    }
-
-                                    Spacer()
-                                    if !pushed {
-                                        Button {
-                                            pushed = true
-                                        } label: { Text("Now") }.buttonStyle(.borderless).foregroundColor(.secondary)
-                                            .padding(.trailing, 5)
-                                    } else {
-                                        Button { state.date = state.date.addingTimeInterval(-15.minutes.timeInterval) }
-                                        label: { Image(systemName: "minus.circle") }.tint(.blue).buttonStyle(.borderless)
-                                            .accessibilityLabel(Text("15 minutes earlier"))
-
-                                        DatePicker(
-                                            "Time",
-                                            selection: $state.date,
-                                            displayedComponents: [.hourAndMinute]
-                                        ).controlSize(.mini)
-                                            .labelsHidden()
-                                            .onChange(of: state.date) { _, _ in
-                                                // Trigger simulation when date changes to update forecasts for backdated carbs
-                                                Task {
-                                                    // `updateForecasts()` does update the `simulatedDetermination` of type `Determination?` var on the main thread, so I can use this to pass its cob value into the bolus calc manager
-                                                    await state.updateForecasts()
-                                                    state.insulinCalculated = await state.calculateInsulin()
-                                                }
-                                            }
-                                        Button {
-                                            state.date = state.date.addingTimeInterval(15.minutes.timeInterval)
-                                        }
-                                        label: { Image(systemName: "plus.circle") }.tint(.blue).buttonStyle(.borderless)
-                                            .accessibilityLabel(Text("15 minutes later"))
-                                    }
-                                }
-
-                                // Notes
-                                HStack {
-                                    Image(systemName: "square.and.pencil")
-                                    TextFieldWithToolBarString(
-                                        text: $state.note,
-                                        placeholder: String(localized: "Note..."),
-                                        maxLength: 25
-                                    )
-                                }
-                            }.listRowBackground(Color.chart)
-
-                            Section {
-                                bolusSection
-                            }.listRowBackground(Color.chart)
-
-                            treatmentButton
+                                treatmentsFormList(includeForecastChart: false)
+                                    .frame(maxWidth: .infinity)
+                            }
                         }
-                        .listSectionSpacing(sectionSpacing)
-                        // iOS's default on iPhone; iPhone Duo defaults to 0, which put the first row under the sheet's bar
-                        .contentMargins(.top, 35, for: .scrollContent)
-                        .onChange(of: focusedField) { _, newValue in
-                            scrollFocusedFieldIntoView(newValue, proxy: proxy)
-                        }
-                        .onReceive(
-                            Foundation.NotificationCenter.default
-                                .publisher(for: UIResponder.keyboardWillShowNotification)
-                        ) { notification in
-                            handleKeyboardWillShow(notification, proxy: proxy)
-                        }
-                        .onReceive(
-                            Foundation.NotificationCenter.default
-                                .publisher(for: UIResponder.keyboardWillHideNotification)
-                        ) { _ in
-                            isKeyboardVisible = false
-                            // Belt-and-suspenders alongside the staleness check in handleKeyboardWillShow:
-                            // if the keyboard went away before a queued target was ever consumed, drop it.
-                            pendingScrollTarget = nil
+                    } else {
+                        VStack {
+                            treatmentsFormList(includeForecastChart: true)
                         }
                     }
                 }
@@ -659,8 +706,10 @@ extension Treatments {
                 } else {
                     Button {
                         if bolusWarning.shouldConfirm {
+                            TrioHaptics.bolusWarning()
                             showConfirmDialogForBolusing = true
                         } else {
+                            TrioHaptics.bolusConfirm()
                             state.invokeTreatmentsTask()
                         }
                     } label: {
@@ -686,6 +735,7 @@ extension Treatments {
                                     String(localized: "Ignore Warning and Enact Bolus"),
                                 role: bolusWarning.warningMessage.isEmpty ? nil : .destructive
                             ) {
+                                TrioHaptics.bolusConfirm()
                                 state.invokeTreatmentsTask()
                             }
                         ]
@@ -755,7 +805,10 @@ extension Treatments {
                     Spacer()
 
                     if state.bolusStatus == .inProgress {
-                        Button { state.cancelBolus() } label: {
+                        Button {
+                            TrioHaptics.bolusCancel()
+                            state.cancelBolus()
+                        } label: {
                             Image(systemName: "xmark.app")
                                 .font(.system(size: 25))
                         }.tint(Color.tabBar)

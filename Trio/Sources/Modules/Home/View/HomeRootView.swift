@@ -10,7 +10,11 @@ extension Home {
 
         @Environment(\.managedObjectContext) var moc
         @Environment(\.colorScheme) var colorScheme
+        @Environment(\.horizontalSizeClass) var horizontalSizeClass
         @Environment(AppState.self) var appState
+
+        /// True when running in a regular horizontal size class (e.g. unfolded iPhone Duo inner screen).
+        var isExpandedWidth: Bool { horizontalSizeClass == .regular }
 
         @State var state = StateModel()
 
@@ -74,8 +78,9 @@ extension Home {
 
         @ViewBuilder func mainChart(geo: GeometryProxy) -> some View {
             // the chart is the only flexible zone: it takes what the fixed slots leave over
+            let bottomBudget = isExpandedWidth ? HomeLayout.expandedBottomZoneHeight : HomeLayout.bottomZoneHeight
             let chartHeight = max(
-                geo.size.height - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - HomeLayout.bottomZoneHeight,
+                geo.size.height - HomeLayout.headerHeight - HomeLayout.mealSlotHeight - bottomBudget,
                 HomeLayout.chartMinHeight
             )
             ZStack {
@@ -285,6 +290,11 @@ extension Home {
             .onAppear {
                 configureView()
             }
+            .onChange(of: horizontalSizeClass) { oldValue, newValue in
+                if oldValue != nil, newValue != nil, oldValue != newValue {
+                    TrioHaptics.layoutTransition()
+                }
+            }
             .task {
                 await releaseNotesService.load()
             }
@@ -492,6 +502,7 @@ extension Home {
                 .padding(.horizontal, 24)
                 .contentShape(Rectangle())
                 .onTapGesture {
+                    TrioHaptics.lightTap()
                     state.showModal(for: .treatmentView)
                 }
                 .onLongPressGesture(minimumDuration: 0.5) {

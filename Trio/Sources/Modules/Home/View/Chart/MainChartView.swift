@@ -106,6 +106,10 @@ struct MainChartView: View {
     /// Measured plot rect of the COB/IOB pane (canvas y-coords) for overlay alignment.
     @State private var cobIobPlotFrame: CGRect = .zero
 
+    /// Last measured viewport width, used to expand/contract the visible timeline proportionally
+    /// when folding or unfolding across screens (e.g. iPhone Duo outer vs inner display).
+    @State private var lastViewportWidth: CGFloat = 0
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             MainChartCanvas(
@@ -195,12 +199,16 @@ struct MainChartView: View {
             state.setupGlucoseArray()
         }
         .onAppear {
+            lastViewportWidth = viewportWidth
             if !mainChartHasInitialized {
                 state.updateStartEndMarkers()
                 scrollToTrailingEdge()
                 updateRenderWindow(force: true)
                 mainChartHasInitialized = true
             }
+        }
+        .onChange(of: geo.size.width) { _, newWidth in
+            adaptVisibleWindow(forNewWidth: newWidth)
         }
         // The chart is a custom gesture canvas VoiceOver cannot explore; give it a
         // spoken summary. (A full AXChartDescriptor audio graph is a follow-up that
@@ -472,6 +480,27 @@ extension MainChartView {
         visibleSeconds = next
         scrollPosition = clampedLeadingEdge(trailing.addingTimeInterval(-next))
         updateRenderWindow(force: true)
+        TrioHaptics.zoomDetent()
+    }
+
+    /// Keeps glucose point density consistent when the viewport width jumps across a fold/unfold
+    /// transition so unfolding reveals more hours of timeline instead of stretching the same hours.
+    private func adaptVisibleWindow(forNewWidth newWidth: CGFloat) {
+        guard newWidth > 1 else { return }
+        defer { lastViewportWidth = newWidth }
+        guard lastViewportWidth > 1, abs(newWidth - lastViewportWidth) >= 80 else { return }
+
+        let trailing = scrollPosition.addingTimeInterval(visibleSeconds)
+        let scaled = visibleSeconds * TimeInterval(newWidth / lastViewportWidth)
+        let clamped = min(
+            max(scaled, MainChartHelper.Config.minVisibleSeconds),
+            MainChartHelper.Config.maxVisibleSeconds
+        )
+        guard abs(clamped - visibleSeconds) > 60 else { return }
+
+        visibleSeconds = clamped
+        scrollPosition = clampedLeadingEdge(trailing.addingTimeInterval(-clamped))
+        updateRenderWindow(force: true)
     }
 
     /// Clamps a proposed leading edge so the visible window never leaves the chart's domain.
@@ -741,6 +770,7 @@ extension MainChartView {
         )
         updateRenderWindow(force: true)
         pinchScale = 1
+        TrioHaptics.zoomDetent()
     }
 
     /// Anchor for the live-pinch stretch: the centroid's layout position on

@@ -13,7 +13,10 @@ extension Stat {
 
         let resolver: Resolver
         @Environment(\.colorScheme) var colorScheme
+        @Environment(\.horizontalSizeClass) var horizontalSizeClass
         @Environment(AppState.self) var appState
+
+        private var isExpandedWidth: Bool { horizontalSizeClass == .regular }
 
         @State var state = StateModel()
         @State private var selectedView: StateModel.StatisticViewType = .glucose
@@ -34,6 +37,9 @@ extension Stat {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
+                .onChange(of: selectedView) { _, _ in
+                    TrioHaptics.selection()
+                }
 
                 ScrollView {
                     VStack(spacing: Constants.spacing) {
@@ -106,6 +112,9 @@ extension Stat {
                 }
             }
             .pickerStyle(.segmented)
+            .onChange(of: state.selectedIntervalForGlucoseStats) { _, _ in
+                TrioHaptics.selection()
+            }
 
             if state.glucoseFromPersistence.isEmpty {
                 ContentUnavailableView(
@@ -114,21 +123,33 @@ extension Stat {
                     description: Text("Glucose statistics will appear here once data is available.")
                 )
             } else {
-                timeInRangeCard
+                let showsStatsCard = !isGlucoseDaySelected
+                    && state.selectedGlucoseChartType != .glycemiaRiskIndex
+                    && state.selectedGlucoseChartType != .percentileByDay
+                    && state.selectedGlucoseChartType != .distributionByDay
 
-                if state.selectedGlucoseChartType == .glycemiaRiskIndex {
-                    StatCard {
-                        GRIExplanationView(result: GRICalculator.calculate(
-                            glucoseValues: state.glucoseFromPersistence.map { Int($0.glucose) }
-                        ), units: state.units)
+                if isExpandedWidth, showsStatsCard {
+                    HStack(alignment: .top, spacing: Constants.spacing) {
+                        timeInRangeCard
+                            .frame(maxWidth: .infinity)
+                        glucoseStatsCard
+                            .frame(maxWidth: .infinity)
                     }
                 } else {
-                    if !isGlucoseDaySelected && state.selectedGlucoseChartType != .percentileByDay && state
-                        .selectedGlucoseChartType != .distributionByDay
-                    {
+                    timeInRangeCard
+
+                    if state.selectedGlucoseChartType == .glycemiaRiskIndex {
+                        StatCard {
+                            GRIExplanationView(result: GRICalculator.calculate(
+                                glucoseValues: state.glucoseFromPersistence.map { Int($0.glucose) }
+                            ), units: state.units)
+                        }
+                    } else if showsStatsCard {
                         glucoseStatsCard
                     }
+                }
 
+                if state.selectedGlucoseChartType != .glycemiaRiskIndex {
                     var hintText: String? {
                         switch state.selectedGlucoseChartType {
                         case .glycemiaRiskIndex:

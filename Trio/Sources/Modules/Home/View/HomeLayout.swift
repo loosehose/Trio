@@ -14,6 +14,8 @@ enum HomeLayout {
     /// clear air above, between, and below the bottom-zone panels
     static let bottomZonePadding: CGFloat = 10
     static var bottomZoneHeight: CGFloat { bottomPanelHeight + statsBannerHeight + 3 * bottomZonePadding }
+    /// single-row bottom-zone height when unfolded into a regular-width layout (side-by-side panels)
+    static var expandedBottomZoneHeight: CGFloat { max(bottomPanelHeight, statsBannerHeight) + 2 * bottomZonePadding }
     /// pull distance that triggers the forced loop
     static let refreshTriggerDistance: CGFloat = 70
     /// indicator row height while the loop runs

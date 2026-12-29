@@ -146,6 +146,7 @@ extension Home.RootView {
         let remaining = Duration.seconds(remainingMinutes * 60)
 
         Button {
+            TrioHaptics.lightTap()
             showSnoozeSheet = true
         } label: {
             Group {

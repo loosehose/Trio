@@ -167,10 +167,12 @@ struct QuickPickTreatmentsView: View {
     }
 
     private func toggleBolusSelection(_ amount: Decimal) {
+        TrioHaptics.selection()
         selectedBolusAmount = selectedBolusAmount == amount ? nil : amount
     }
 
     private func toggleCarbSelection(_ amount: Decimal) {
+        TrioHaptics.selection()
         selectedCarbAmount = selectedCarbAmount == amount ? nil : amount
     }
 
@@ -227,9 +229,11 @@ struct QuickPickTreatmentsView: View {
              (nil, .succeeded),
              (.succeeded, nil),
              (.succeeded, .succeeded):
+            TrioHaptics.bolusConfirm()
             isPresented = false
 
         case (.succeeded, .failed):
+            TrioHaptics.bolusWarning()
             let message: String
             if let bolusFailureMessage = outcome.bolusFailureMessage {
                 message = String(
